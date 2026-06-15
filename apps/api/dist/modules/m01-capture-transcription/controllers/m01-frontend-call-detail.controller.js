@@ -22,6 +22,8 @@ const m01_frontend_call_processing_service_1 = require("../services/m01-frontend
 const m01_frontend_calls_service_1 = require("../services/m01-frontend-calls.service");
 const call_service_1 = require("../services/call.service");
 const m01_schema_1 = require("../schemas/m01.schema");
+const m01_frontend_next_steps_util_1 = require("../services/m01-frontend-next-steps.util");
+const isUuid = (val) => !!val && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
 let M01FrontendCallDetailController = class M01FrontendCallDetailController {
     svc;
     processing;
@@ -62,29 +64,35 @@ let M01FrontendCallDetailController = class M01FrontendCallDetailController {
         return this.svc.getTopics(callId, req.tenantId);
     }
     async getNextSteps(callId, req) {
-        const steps = await this.nextSteps.findByCallId(callId, req.tenantId);
+        const rawSteps = await this.nextSteps.findByCallId(callId, req.tenantId);
+        const steps = (0, m01_frontend_next_steps_util_1.parseNextSteps)(rawSteps);
         return {
-            nextSteps: steps.map((description, index) => ({
-                stepId: `step-${index}`,
-                description,
-                completed: false,
-            })),
+            nextSteps: steps.map((s) => ({ stepId: s.stepId, description: s.description, completed: s.completed })),
         };
     }
-    addNextStep(callId, body, req) {
+    async addNextStep(callId, body, req) {
         const dto = m01_schema_1.AddNextStepSchema.parse(body);
-        return this.nextSteps.addNextStep(callId, req.tenantId, dto.step);
+        const existing = await this.nextSteps.findByCallId(callId, req.tenantId);
+        const parsed = (0, m01_frontend_next_steps_util_1.parseNextSteps)(existing);
+        const newId = (0, m01_frontend_next_steps_util_1.newStepId)(parsed);
+        const newStep = { stepId: newId, description: dto.step, completed: false };
+        return this.nextSteps.addNextStep(callId, req.tenantId, JSON.stringify(newStep));
     }
-    updateNextStep(callId, body, req) {
+    async updateNextStep(callId, body, req) {
         const dto = m01_schema_1.UpdateNextStepSchema.parse(body);
         return this.nextSteps.updateNextStep(callId, req.tenantId, dto.index, dto.step);
     }
-    patchNextStep(callId, stepId, body, req) {
-        return this.svc.patchNextStep(callId, stepId, req.tenantId, body);
+    async patchNextStep(callId, stepId, body, req) {
+        const parsedBody = m01_schema_1.UpdateNextStepSchema.parse(body);
+        return this.svc.patchNextStep(callId, stepId, req.tenantId, parsedBody);
     }
-    deleteNextStep(callId, index, req) {
-        const dto = m01_schema_1.DeleteNextStepSchema.parse({ index });
-        return this.nextSteps.deleteNextStep(callId, req.tenantId, dto.index);
+    async deleteNextStep(callId, stepId, req) {
+        const raw = await this.nextSteps.findByCallId(callId, req.tenantId);
+        const steps = (0, m01_frontend_next_steps_util_1.parseNextSteps)(raw);
+        const idx = steps.findIndex((s) => s.stepId === stepId);
+        if (idx < 0)
+            throw new common_1.BadRequestException('Next step not found');
+        return this.nextSteps.deleteNextStep(callId, req.tenantId, idx);
     }
     listBriefs(callId, query, req) {
         return this.svc.listBriefs(callId, req.tenantId, query);
@@ -139,10 +147,11 @@ let M01FrontendCallDetailController = class M01FrontendCallDetailController {
     }
     async getNotes(callId, req) {
         const currentUserId = req.user?.sub || req.user?.id || req.userId;
+        const filterUserId = isUuid(currentUserId) ? currentUserId : undefined;
         const tenantId = req.tenantId || req.user?.tenantId;
         if (!tenantId)
             throw new common_1.BadRequestException('Tenant context required');
-        const notes = await this.notesRepo.findByCallId(callId, tenantId, currentUserId);
+        const notes = await this.notesRepo.findByCallId(callId, tenantId, filterUserId);
         return {
             data: notes.map((n) => ({
                 noteId: n.id,
@@ -159,7 +168,15 @@ let M01FrontendCallDetailController = class M01FrontendCallDetailController {
         if (!noteText) {
             throw new common_1.BadRequestException('Note content is required');
         }
-        const authorId = body.userId || req.user?.sub || req.user?.id || req.userId || 'anonymous';
+        let authorId = req.user?.sub || req.user?.id || req.userId;
+        if (!isUuid(authorId)) {
+            if (isUuid(body.userId)) {
+                authorId = body.userId;
+            }
+            else {
+                authorId = '33333333-3333-3333-3333-333333333333';
+            }
+        }
         const tenantId = req.tenantId || req.user?.tenantId;
         if (!tenantId)
             throw new common_1.BadRequestException('Tenant context required');
@@ -288,7 +305,7 @@ __decorate([
     __param(2, (0, common_1.Req)()),
     __metadata("design:type", Function),
     __metadata("design:paramtypes", [String, Object, Object]),
-    __metadata("design:returntype", void 0)
+    __metadata("design:returntype", Promise)
 ], M01FrontendCallDetailController.prototype, "addNextStep", null);
 __decorate([
     (0, common_1.Patch)('next-steps'),
@@ -297,7 +314,7 @@ __decorate([
     __param(2, (0, common_1.Req)()),
     __metadata("design:type", Function),
     __metadata("design:paramtypes", [String, Object, Object]),
-    __metadata("design:returntype", void 0)
+    __metadata("design:returntype", Promise)
 ], M01FrontendCallDetailController.prototype, "updateNextStep", null);
 __decorate([
     (0, common_1.Patch)('next-steps/:stepId'),
@@ -307,17 +324,17 @@ __decorate([
     __param(3, (0, common_1.Req)()),
     __metadata("design:type", Function),
     __metadata("design:paramtypes", [String, String, Object, Object]),
-    __metadata("design:returntype", void 0)
+    __metadata("design:returntype", Promise)
 ], M01FrontendCallDetailController.prototype, "patchNextStep", null);
 __decorate([
-    (0, common_1.Delete)('next-steps/:index'),
+    (0, common_1.Delete)('next-steps/:stepId'),
     (0, common_1.HttpCode)(common_1.HttpStatus.NO_CONTENT),
     __param(0, (0, common_1.Param)('callId')),
-    __param(1, (0, common_1.Param)('index')),
+    __param(1, (0, common_1.Param)('stepId')),
     __param(2, (0, common_1.Req)()),
     __metadata("design:type", Function),
     __metadata("design:paramtypes", [String, String, Object]),
-    __metadata("design:returntype", void 0)
+    __metadata("design:returntype", Promise)
 ], M01FrontendCallDetailController.prototype, "deleteNextStep", null);
 __decorate([
     (0, common_1.Get)('briefs'),

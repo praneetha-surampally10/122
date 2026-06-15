@@ -742,6 +742,17 @@ class M04PrismaRepository {
         if (this.entityName === 'DealPlaybook') {
             entity.criterion = dbRow.criterionName;
             entity.aiSuggestion = dbRow.aiSuggestedNote;
+            entity.type = 'MEDDICC';
+            const meddiccOrder = {
+                'METRICS': 1,
+                'ECONOMIC BUYER': 2,
+                'DECISION CRITERIA': 3,
+                'DECISION PROCESS': 4,
+                'IDENTIFY PAIN': 5,
+                'CHAMPION': 6,
+                'COMPETITION': 7,
+            };
+            entity.order = meddiccOrder[entity.criterion] || 99;
         }
         if (this.entityName === 'DealActivity') {
             entity.activityDate = dbRow.date ? new Date(dbRow.date) : dbRow.createdAt;
@@ -827,6 +838,11 @@ class M04PrismaRepository {
             dbData.aiSuggestedNote = entity.aiSuggestion;
             delete dbData.criterion;
             delete dbData.aiSuggestion;
+            delete dbData.type;
+            delete dbData.order;
+            delete dbData.completedBy;
+            delete dbData.completedAt;
+            delete dbData.updatedAt;
         }
         if (this.entityName === 'DealActivity') {
             dbData.date = entity.activityDate ? (entity.activityDate instanceof Date ? entity.activityDate.toISOString() : entity.activityDate) : new Date().toISOString();

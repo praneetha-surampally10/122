@@ -15,6 +15,7 @@ import {
   MoreHorizontal,
   AlertTriangle
 } from 'lucide-react';
+import { backendFetch } from '@shared/lib/backend-api';
 
 const TABS = [
   { id: 'pipeline', label: 'Pipeline Analysis', icon: <TrendingUp size={16} /> },
@@ -44,7 +45,7 @@ export default function RevenueDashboardsManagerView() {
       const endpoint = endpointMap[activeTab];
       if (!endpoint) return;
       
-      const response = await fetch(`/api/manager/revenue-dashboards/${endpoint}?period=${encodeURIComponent(period)}`, {
+      const response = await backendFetch(`/api/manager/revenue-dashboards/${endpoint}?period=${encodeURIComponent(period)}`, {
         credentials: 'include',
         headers: { 'x-tenant-id': '00000000-0000-0000-0000-000000000001' },
       });

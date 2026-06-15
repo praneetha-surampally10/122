@@ -411,7 +411,7 @@ let DealsController = DealsController_1 = class DealsController {
             const criteria = await this.prisma.dealPlaybook.findMany({
                 where: { dealId, tenantid: req.tenantId },
             });
-            const completed = criteria.filter((c) => c.status === 'Completed').length;
+            const completed = criteria.filter((c) => c.status === deal_playbook_entity_1.PlaybookItemStatus.COMPLETED).length;
             const pct = criteria.length > 0 ? Math.round((completed / criteria.length) * 100) : 0;
             await this.prisma.deal.update({
                 where: { id: dealId },

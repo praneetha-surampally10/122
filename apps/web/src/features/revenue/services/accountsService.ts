@@ -21,11 +21,12 @@ import type {
   AiChatRequest,
   AiChatResponse,
 } from '../types/accounts.types';
+import { backendFetch } from '@shared/lib/backend-api';
 
 const BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? '';
 
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, {
+  const res = await backendFetch(`${BASE}${path}`, {
     headers: { 'Content-Type': 'application/json' },
     ...init,
   });

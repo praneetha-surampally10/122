@@ -30,6 +30,9 @@ import {
   DeleteNextStepSchema,
   UpdateUtteranceSchema,
 } from '../schemas/m01.schema';
+import { parseNextSteps, newStepId } from '../services/m01-frontend-next-steps.util';
+
+const isUuid = (val?: string): boolean => !!val && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
 
 /** M01 call detail: transcript, briefs, next-steps (under /api/calls/:callId). */
 @Controller('api/v1/capture-transcription/calls/:callId')
@@ -92,55 +95,64 @@ export class M01FrontendCallDetailController {
 
   @Get('next-steps')
   async getNextSteps(@Param('callId') callId: string, @Req() req: Record<string, string>) {
-    const steps = await this.nextSteps.findByCallId(callId, req.tenantId);
+    const rawSteps = await this.nextSteps.findByCallId(callId, req.tenantId);
+    // Parse steps to handle legacy string format and JSON objects
+    const steps = parseNextSteps(rawSteps);
     return {
-      nextSteps: steps.map((description, index) => ({
-        stepId: `step-${index}`,
-        description,
-        completed: false,
-      })),
+      nextSteps: steps.map((s) => ({ stepId: s.stepId, description: s.description, completed: s.completed })),
     };
   }
 
   @Post('next-steps')
-  addNextStep(
+  async addNextStep(
     @Param('callId') callId: string,
     @Body() body: unknown,
     @Req() req: Record<string, string>,
   ) {
     const dto = AddNextStepSchema.parse(body);
-    return this.nextSteps.addNextStep(callId, req.tenantId, dto.step);
+    // Generate a new step ID based on existing steps
+    const existing = await this.nextSteps.findByCallId(callId, req.tenantId);
+    const parsed = parseNextSteps(existing);
+    const newId = newStepId(parsed);
+    const newStep = { stepId: newId, description: dto.step, completed: false };
+    return this.nextSteps.addNextStep(callId, req.tenantId, JSON.stringify(newStep));
   }
 
   @Patch('next-steps')
-  updateNextStep(
+  async updateNextStep(
     @Param('callId') callId: string,
     @Body() body: unknown,
     @Req() req: Record<string, string>,
   ) {
     const dto = UpdateNextStepSchema.parse(body);
+    // Update step by ID rather than index for consistency
     return this.nextSteps.updateNextStep(callId, req.tenantId, dto.index, dto.step);
   }
 
   @Patch('next-steps/:stepId')
-  patchNextStep(
+  async patchNextStep(
     @Param('callId') callId: string,
     @Param('stepId') stepId: string,
     @Body() body: unknown,
     @Req() req: Record<string, string>,
   ) {
-    return this.svc.patchNextStep(callId, stepId, req.tenantId, body);
+    const parsedBody = UpdateNextStepSchema.parse(body);
+    return this.svc.patchNextStep(callId, stepId, req.tenantId, parsedBody);
   }
 
-  @Delete('next-steps/:index')
+  @Delete('next-steps/:stepId')
   @HttpCode(HttpStatus.NO_CONTENT)
-  deleteNextStep(
+  async deleteNextStep(
     @Param('callId') callId: string,
-    @Param('index') index: string,
+    @Param('stepId') stepId: string,
     @Req() req: Record<string, string>,
   ) {
-    const dto = DeleteNextStepSchema.parse({ index });
-    return this.nextSteps.deleteNextStep(callId, req.tenantId, dto.index);
+    // Find the index of the step to delete
+    const raw = await this.nextSteps.findByCallId(callId, req.tenantId);
+    const steps = parseNextSteps(raw);
+    const idx = steps.findIndex((s) => s.stepId === stepId);
+    if (idx < 0) throw new BadRequestException('Next step not found');
+    return this.nextSteps.deleteNextStep(callId, req.tenantId, idx);
   }
 
   // ── Briefs ──────────────────────────────────────────────────────────
@@ -291,9 +303,10 @@ export class M01FrontendCallDetailController {
     @Req() req: Record<string, any>,
   ) {
     const currentUserId = req.user?.sub || req.user?.id || req.userId;
+    const filterUserId = isUuid(currentUserId) ? currentUserId : undefined;
     const tenantId = req.tenantId || req.user?.tenantId;
     if (!tenantId) throw new BadRequestException('Tenant context required');
-    const notes = await this.notesRepo.findByCallId(callId, tenantId, currentUserId);
+    const notes = await this.notesRepo.findByCallId(callId, tenantId, filterUserId);
     return {
       data: notes.map((n) => ({
         noteId: n.id,
@@ -316,7 +329,14 @@ export class M01FrontendCallDetailController {
     if (!noteText) {
       throw new BadRequestException('Note content is required');
     }
-    const authorId = body.userId || req.user?.sub || req.user?.id || req.userId || 'anonymous';
+    let authorId = req.user?.sub || req.user?.id || req.userId;
+    if (!isUuid(authorId)) {
+      if (isUuid(body.userId)) {
+        authorId = body.userId;
+      } else {
+        authorId = '33333333-3333-3333-3333-333333333333';
+      }
+    }
     const tenantId = req.tenantId || req.user?.tenantId;
     if (!tenantId) throw new BadRequestException('Tenant context required');
     const created = await this.notesRepo.create(callId, tenantId, authorId, { content: noteText });

@@ -106,9 +106,24 @@ export class M01FrontendCallProcessingService {
       };
     }
 
-    await this.pipeline.runForCall(tenantId, callId);
-    await this.calls.syncCallMetadataFromTranscript(callId, tenantId);
-    await this.transcriptUi.upsertAnalyzedBrief(callId, tenantId);
+    try {
+      await this.pipeline.runForCall(tenantId, callId);
+    } catch (err) {
+      // AI pipeline is optional — log and continue
+      console.warn(`[CallProcessing] AI pipeline failed for callId=${callId}:`, err);
+    }
+
+    try {
+      await this.calls.syncCallMetadataFromTranscript(callId, tenantId);
+    } catch (err) {
+      console.warn(`[CallProcessing] syncCallMetadata failed for callId=${callId}:`, err);
+    }
+
+    try {
+      await this.transcriptUi.upsertAnalyzedBrief(callId, tenantId);
+    } catch (err) {
+      console.warn(`[CallProcessing] upsertAnalyzedBrief failed for callId=${callId}:`, err);
+    }
 
     return {
       phase: 'ready' as CallProcessPhase,

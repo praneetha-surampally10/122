@@ -17,6 +17,8 @@ import {
   mapCallSearchHit,
 } from './m01-frontend.mapper';
 
+const isUuid = (val: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
+
 @Injectable()
 export class M01FrontendCallsService {
   constructor(
@@ -52,13 +54,14 @@ export class M01FrontendCallsService {
 
       if (q.search?.trim()) {
         const needle = q.search.trim();
-        andClauses.push({
-          OR: [
-            { title: { contains: needle, mode: 'insensitive' } },
-            { callOwner: { contains: needle, mode: 'insensitive' } },
-            { accountId: { contains: needle, mode: 'insensitive' } },
-          ],
-        });
+        const orClauses: any[] = [
+          { title: { contains: needle, mode: 'insensitive' } },
+          { callOwner: { contains: needle, mode: 'insensitive' } },
+        ];
+        if (isUuid(needle)) {
+          orClauses.push({ accountId: needle });
+        }
+        andClauses.push({ OR: orClauses });
       }
       if (rawQuery.type && rawQuery.type !== 'All Types') {
         const typeNeedle = String(rawQuery.type).replace(/-/g, ' ');
@@ -134,12 +137,17 @@ export class M01FrontendCallsService {
     if (q.account) {
       const accounts = q.account.split(',').filter(Boolean);
       if (accounts.length > 0) {
-        andClauses.push({
-          OR: [
-            ...accounts.map((acc) => ({ accountId: { contains: acc, mode: 'insensitive' as const } })),
-            ...accounts.map((acc) => ({ title: { contains: acc, mode: 'insensitive' as const } })),
-          ],
-        });
+        const orClauses: any[] = [];
+        for (const acc of accounts) {
+          if (isUuid(acc)) {
+            orClauses.push({ accountId: acc });
+          } else {
+            orClauses.push({ title: { contains: acc, mode: 'insensitive' as const } });
+          }
+        }
+        if (orClauses.length > 0) {
+          andClauses.push({ OR: orClauses });
+        }
       }
     }
 
@@ -154,13 +162,14 @@ export class M01FrontendCallsService {
 
     if (q.search?.trim()) {
       const needle = q.search.trim();
-      andClauses.push({
-        OR: [
-          { title: { contains: needle, mode: 'insensitive' as const } },
-          { callOwner: { contains: needle, mode: 'insensitive' as const } },
-          { accountId: { contains: needle, mode: 'insensitive' as const } },
-        ],
-      });
+      const orClauses: any[] = [
+        { title: { contains: needle, mode: 'insensitive' as const } },
+        { callOwner: { contains: needle, mode: 'insensitive' as const } },
+      ];
+      if (isUuid(needle)) {
+        orClauses.push({ accountId: needle });
+      }
+      andClauses.push({ OR: orClauses });
     }
 
     if (q.duration && q.duration !== 'all') {
